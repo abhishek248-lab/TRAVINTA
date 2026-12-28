@@ -10,7 +10,7 @@ from langchain.tools import tool
 from langchain.chat_models import init_chat_model
 from langgraph.prebuilt import ToolNode,tools_condition
 from langchain_tavily import TavilySearch
-from langchain_core.messages import HumanMessage,SystemMessage
+from langchain_core.messages import HumanMessage,SystemMessage,ToolMessage
 from langgraph.checkpoint.mysql.pymysql import PyMySQLSaver
 from Database.database import get_connection,create_thread_id,get_thread_id
 from langgraph.types import Send
@@ -25,21 +25,24 @@ router1 = APIRouter()
 
 
 @tool
-def web_search(source: str ,destination:str,travel_date: str):
-
+async def travel_research(query: str):
     """
-    Search for available flights between two cities on Friday.
-    Use ONLY for explicit flight-related requests.
-    Required inputs: bhubaneswar and bangaluru.
-    Never call for unrelated queries or invent missing details.
-    Ask the user for missing information.
+    Search the web for travel-related research based on the user's query.
 
+    Supports destinations, tourist attractions, itineraries, budgets,
+    destination comparisons, hotels, restaurants, activities, events,
+    travel safety, and general travel information.
+
+    Rules:
+    - Use only for travel research requiring external information.
+    - Follow the user's actual query and preferences.
+    - Do not invent missing details; ask for clarification if necessary.
+    - Do not use for live ticket availability, fares, transport schedules,
+      weather, or hotel availability/prices. Use dedicated APIs instead.
     """
-
     tavily = TavilySearch(max_result=2)
-    result = tavily.invoke(f"Available flight from {source} to {destination}")
+    return tavily.invoke(query)
 
-    return result
 
 @tool
 async def search_flight(source: str ,destination:str,travel_date: str):
@@ -188,7 +191,36 @@ async def travel_search_node(state: AgentState):
 
     return {"messages" : [comparison]}
 
+async def travel_research_node(state: AgentState):
+    last_message = state["messages"][-1]
 
+    for call in last_message.tool_calls:
+        if call["name"] == "travel_research":
+            result = await travel_research.ainvoke(call["args"])
+            tool_res = ToolMessage(
+                content=str(result),
+                tool_call_id=call["id"]
+            )
+
+    return {"messages": [tool_res]}
+
+
+async def travel_guidelines_node(state: AgentState):
+    last_message = state["messages"][-1]
+
+    for call in last_message.tool_calls:
+        if call["name"] == "retrieve_travel_knowledge":
+            tool_call_id = call["id"]
+            result = retrieve_travel_knowledge.invoke(call["args"])
+            tool_message = ToolMessage(
+                content=result,
+                tool_call_id=tool_call_id
+            )
+
+    return {"message":[tool_message]}
+
+    
+    
 graph_builder = StateGraph(AgentState)
     
 graph_builder.add_node("agent",agent_node)
@@ -198,9 +230,9 @@ graph_builder.add_node("travel_guidelines",travel_guidelines_node)
 
 graph_builder.add_edge(START,"agent")
 graph_builder.add_conditional_edges("agent",conditional_router)
-graph_builder.add_edge("travel_search", END)
-graph_builder.add_edge("travel_research", END)
-graph_builder.add_edge("travel_guidelines", END)
+graph_builder.add_edge("travel_search", "agent")
+graph_builder.add_edge("travel_research", "agent")
+graph_builder.add_edge("travel_guidelines", "agent")
     
 graph = graph_builder.compile(checkpointer=memory)
 
@@ -219,11 +251,11 @@ def home_page(thread_id:str, data:userRequest):
             )
 
     if "__interrupt__" in ai_message:
-        interrupt_payload = ai_message["__interrupt__"][0].value
+        message = ai_message["__interrupt__"][0].value
 
         return {
-            "status" : "input_required",
-            "payload" : interrupt_payload
+            "input_required": True,
+            "message" : message
         }
     
     return {"valid_token": True ,"message":ai_message['messages'][-1].content[0]['text']}

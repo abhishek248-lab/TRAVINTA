@@ -109,7 +109,6 @@ def create_homepage():
     if text:
         prompt = text
     
-    
     elif audio:
 
         model = whisper.load_model("base")
@@ -156,10 +155,35 @@ def create_homepage():
                             "thread_id": st.session_state.curr_thread_id
                         }
                 )
-
+            
             if response.status_code == 200:
                 data = response.json()
-                if data['valid_token']:
+                if data['input_required']:
+                    st.markdown("Please provide the travel details")
+
+                    with st.form("travel_details_form"):
+                        source = st.text_input("Source")
+                        destination = st.text_input("Destination")
+                        travel_date = st.date_input("Travel Date")
+
+                        submitted = st.form_submit_button("submit")
+
+                        if submitted:
+                            travel_details = {
+                                "source": source,
+                                "destination": destination,
+                                "travel_date" : str(travel_date),
+                                "token": token,
+                                "thread_id" : st.session_state.curr_thread_id
+                            }
+
+                            res = requests.post(os.getenv("input_chats"),travel_details)
+                            if res.status_code ==200:
+                                result = res.json()
+                                if result[ai_message]:
+                                    st.markdown(result["message"])
+
+                elif data['valid_token']:
                     st.markdown(data['message'])
         
                     st.session_state.conversations[st.session_state.curr_thread_id]["messages"].append({

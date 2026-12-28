@@ -18,7 +18,7 @@ class userRequest(BaseModel):
 class travel_search_input(Base_model):
     source: str = Field(min_length=2, max_length=100)
     destination: str = Field(min_length=2, max_length=100)
-    travel_date: date
+    travel_date: str
     token: str
     thread_id: str
     
