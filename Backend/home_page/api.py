@@ -153,16 +153,18 @@ def agent_node(state: AgentState):
 def conditional_router(state: AgentState):
 
     destinations = []
-    for require in state['travel_tools_require']:
 
-        if require in ["search_flight","search_train","search_bus"]:
-            destinations.append(Send(require,state))
+    last_message = state["messages"][-1]
+    for call in last_message.tool_calls:
 
-        if "retrive_from_knowledgebase" in state['travel_tools_require']:
-            destinations.append(Send("travel_guidelines",state))
-        
-        if "tavily_search" in state['travel_tools_require']:
-            destinations.append(Send("travel_research",state))
+        if call["name"] in ["search_flight", "search_train", "search_bus"]:
+            destinations.append(Send(call["name"], state))
+
+        if call["name"] == "retrive_from_knowledgebase":
+            destinations.append(Send("travel_guidelines", state))
+
+        if call["name"] == "travel_research":
+            destinations.append(Send("travel_research", state))
 
     return destinations if destinations else END
 
@@ -219,9 +221,9 @@ async def travel_search_node(state: AgentState):
 
 
 async def travel_research_node(state: AgentState):
-
+    
     if "travel_research" in state['travel_tools_require']:
-        result = await travel_research.ainvoke(call["args"])
+        result = await travel_research.ainvoke(state[''])
         tool_res = ToolMessage(
             content=str(result),
             tool_call_id=call["id"]
