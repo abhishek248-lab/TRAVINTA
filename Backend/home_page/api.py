@@ -8,7 +8,7 @@ from typing import TypedDict,Annotated
 from langgraph.graph.message import add_messages
 from langchain.tools import tool
 from langchain.chat_models import init_chat_model
-from langgraph.prebuilt import ToolNode,tools_condition
+from langgraph.prebuilt import tools_condition
 from langchain_tavily import TavilySearch
 from langchain_core.messages import HumanMessage,SystemMessage,ToolMessage
 from langgraph.checkpoint.mysql.pymysql import PyMySQLSaver
@@ -21,7 +21,6 @@ memory = PyMySQLSaver(get_connection())
 memory.setup()
 
 router1 = APIRouter()
-
 
 
 @tool
@@ -43,6 +42,10 @@ async def travel_research(query: str):
     tavily = TavilySearch(max_result=2)
     return tavily.invoke(query)
 
+@tool
+async def retrieve_travel_knowledge(user_query: str):
+    """ Retrive Trvel information from Knowlwdge Base(Rag)"""
+    return {"ans":True}
 
 @tool
 async def search_flight(source: str ,destination:str,travel_date: str):
@@ -59,7 +62,11 @@ async def search_bus(source: str,destination: str,travel_date: str):
     """search available bus """
     return {"mode": "Bus", "fare": 1000}
 
+@tool
+async def search_hotels(source: str,destination: str,booking_date: str):
+    """Search available hotels near the travel destination """
 
+    return {"price":"2334"}
 
 llm = init_chat_model(
         model = "gemini-3.5-flash-lite",
@@ -69,13 +76,16 @@ llm = init_chat_model(
     
 tools = [search_flight,search_flight,search_bus,search_train]
 llm_with_tools = llm.bind_tools(tools)
-tool_node = ToolNode(tools)
 
 
 class AgentState(TypedDict):
     messages: Annotated[list,add_messages]
+    travel_tools_require : dict
+    travel_info: dict
     
+
 def agent_node(state: AgentState):
+
     response = llm_with_tools.invoke(
         [SystemMessage(content="""
                 You are an AI Travel Assistant.
@@ -109,45 +119,60 @@ def agent_node(state: AgentState):
          """)] + state['messages']
     )
 
-    return {"messages": [response]}
+    travel_tools_require = {
+        "search_flight" : False,
+        "search_train" : False,
+        "search_bus" : False,
+        "search_hotels" : False,
+        'travel_research': False,
+        'retrieve_travel_knowledge':False
+    }
+
+    travel_info = {
+        "source" : None,
+        "destination" : None,
+        "travel_date" : None
+    }
+
+    for call in response.tool_calls:
+
+        if call["name"] in travel_tools_require:
+            travel_tools_require[call["name"]] = True
+
+            for arg in call["args"]:
+                if arg in travel_info:
+                    travel_info[arg] = call["args"][arg]
+
+    return {
+        "messages": [response],
+        "travel_tools_required": travel_tools_require,
+        "travel_info" : travel_info
+    }
     
 
 def conditional_router(state: AgentState):
 
-    last_messsage = state["messages"][-1]
-    tool_names = [tool["name"] for tool in last_messsage.tool_calls]
     destinations = []
-    
-    if any(name in ["search_flight","search_train","search_bus"] for name in tool_names):
-        destinations.append(Send("travel_search",state))
+    for require in state['travel_tools_require']:
 
-    if "retrive_from_knowledgebase" in tool_names:
-        destinations.append(Send("travel_guidelines",state))
-    
-    if "tavily_search" in tool_names:
-        destinations.append(Send("travel_research",state))
+        if require in ["search_flight","search_train","search_bus"]:
+            destinations.append(Send(require,state))
+
+        if "retrive_from_knowledgebase" in state['travel_tools_require']:
+            destinations.append(Send("travel_guidelines",state))
+        
+        if "tavily_search" in state['travel_tools_require']:
+            destinations.append(Send("travel_research",state))
 
     return destinations if destinations else END
 
 
 async def travel_search_node(state: AgentState):
 
-    last_message = state["messages"][-1]
-    tool_map = {
-        "search_flight": search_flight,
-        "search_train": search_train,
-        "search_bus": search_bus
-    }
-
-    selected_tool = [
-        call for call in last_message.tool_calls 
-        if call['name'] in tool_map
-    ]
-    
     required_fields = ["source","destination","travel_date"]
     missing_fields = False
 
-    for tool in selected_tool:
+    for tool in state["travel_tools_require"]:
         for field in tool['arg']:
             if field not in required_fields_:
                 missing_fields = True
@@ -191,16 +216,16 @@ async def travel_search_node(state: AgentState):
 
     return {"messages" : [comparison]}
 
-async def travel_research_node(state: AgentState):
-    last_message = state["messages"][-1]
 
-    for call in last_message.tool_calls:
-        if call["name"] == "travel_research":
-            result = await travel_research.ainvoke(call["args"])
-            tool_res = ToolMessage(
-                content=str(result),
-                tool_call_id=call["id"]
-            )
+
+async def travel_research_node(state: AgentState):
+
+    if "travel_research" in state['travel_tools_require']:
+        result = await travel_research.ainvoke(call["args"])
+        tool_res = ToolMessage(
+            content=str(result),
+            tool_call_id=call["id"]
+        )
 
     return {"messages": [tool_res]}
 
@@ -219,7 +244,10 @@ async def travel_guidelines_node(state: AgentState):
 
     return {"message":[tool_message]}
 
+
+async def hotel_node(state: AgentState):
     
+
     
 graph_builder = StateGraph(AgentState)
     
