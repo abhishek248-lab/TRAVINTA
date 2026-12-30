@@ -158,13 +158,29 @@ def conditional_router(state: AgentState):
     for call in last_message.tool_calls:
 
         if call["name"] in ["search_flight", "search_train", "search_bus"]:
-            destinations.append(Send(call["name"], state))
+            destinations.append(Send("travel_search_node", state))
 
         if call["name"] == "retrive_from_knowledgebase":
-            destinations.append(Send("travel_guidelines", state))
+            destinations.append(
+                Send(
+                    "travel_guidelines_node",
+                    {
+                        "args": call["args"],
+                        "id": call["id"]
+                    }
+                )
+            )
 
         if call["name"] == "travel_research":
-            destinations.append(Send("travel_research", state))
+            destinations.append(
+                Send(
+                    "travel_research_node",
+                    {
+                        "args": call["args"],
+                        "id": call["id"]
+                    }
+                )
+            )
 
     return destinations if destinations else END
 
@@ -172,23 +188,32 @@ def conditional_router(state: AgentState):
 async def travel_search_node(state: AgentState):
 
     required_fields = ["source","destination","travel_date"]
+    required_search = ["search_flight","search_train","search_bus"]
+    tool_map = {
+            "search_flight": search_flight,
+            "search_train": search_train,
+            "search_bus": search_bus
+    }
     missing_fields = False
 
     for tool in state["travel_tools_require"]:
-        for field in tool['arg']:
-            if field not in required_fields_:
-                missing_fields = True
-                break
+        if tool in required_search:
+            for field in state['travel_info']:
+                if field not in required_fields_:
+                    missing_fields = True
+                    break
 
     if missing_fields:
         user_details = interrupt({
             "message" : "Please provide the missing travel details. "
         })
+        travel_info.update(user_details)   
 
     search_results = await asyncio.gather(
         *[
-            tool_map[call['name']].ainvoke(call['args'])
-            for call in selected_tool
+            tool_map[tool].ainvoke(state["travel_info"])
+            for tool in state["travel_tools_require"]
+            if tool in required_search
         ]
     )
     
@@ -220,35 +245,34 @@ async def travel_search_node(state: AgentState):
 
 
 
-async def travel_research_node(state: AgentState):
-    
-    if "travel_research" in state['travel_tools_require']:
-        result = await travel_research.ainvoke(state[''])
-        tool_res = ToolMessage(
-            content=str(result),
-            tool_call_id=call["id"]
-        )
+async def travel_research_node(travel_data: dict):
+
+    result = await travel_research.ainvoke(travel_data["args"])
+
+    tool_res = ToolMessage(
+        content=str(result),
+        tool_call_id=travel_data["id"]
+    )
 
     return {"messages": [tool_res]}
 
 
-async def travel_guidelines_node(state: AgentState):
-    last_message = state["messages"][-1]
+async def travel_guidelines_node(travel_data: dict):
 
-    for call in last_message.tool_calls:
-        if call["name"] == "retrieve_travel_knowledge":
-            tool_call_id = call["id"]
-            result = retrieve_travel_knowledge.invoke(call["args"])
-            tool_message = ToolMessage(
-                content=result,
-                tool_call_id=tool_call_id
-            )
+    result = await retrieve_travel_knowledge.ainvoke(travel_data["args"])
 
-    return {"message":[tool_message]}
+    tool_message = ToolMessage(
+        content=str(result),
+        tool_call_id=travel_data["id"]
+    )
+
+    return {"messages": [tool_message]}
 
 
 async def hotel_node(state: AgentState):
-    
+    result = 
+
+
 
     
 graph_builder = StateGraph(AgentState)
