@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 class LoginRequest(BaseModel):
     email: EmailStr
@@ -15,7 +15,7 @@ class userRequest(BaseModel):
     token : str
     thread_id : str
 
-class travel_search_input(Base_model):
+class travel_search_input(BaseModel):
     source: str = Field(min_length=2, max_length=100)
     destination: str = Field(min_length=2, max_length=100)
     travel_date: str

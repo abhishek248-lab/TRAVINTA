@@ -58,10 +58,13 @@ def create_homepage():
 
 
         with st.expander("Recent Chats", expanded=False):
-            recent_chats = requests.get(f"{os.getenv("recent_chats")}/{token}")
+            recent_chats_url = os.getenv("recent_chats")
+            recent_chats = requests.get(f"{recent_chats_url}/{token}")
             chats = recent_chats.json()
 
             for key, value in chats.items():
+                if not isinstance(value, dict):
+                    continue
                 if st.button(value["title"], width="stretch", key=key):
                     st.session_state.curr_thread_id = key
                     st.session_state.conversations[key] = {
@@ -106,7 +109,10 @@ def create_homepage():
             st.markdown(message["content"])
 
     prompt = None
-    if text:
+    if st.session_state.get("quick_prompt"):
+        prompt = st.session_state["quick_prompt"]
+        del st.session_state["quick_prompt"]
+    elif text:
         prompt = text
     
     elif audio:
@@ -158,32 +164,36 @@ def create_homepage():
             
             if response.status_code == 200:
                 data = response.json()
-                if data['input_required']:
+                if data.get('input_required'):
                     st.markdown("Please provide the travel details")
 
-                    with st.form("travel_details_form"):
-                        source = st.text_input("Source")
-                        destination = st.text_input("Destination")
-                        travel_date = st.date_input("Travel Date")
+                    col1, col2 = st.columns(2)
+                    with col1:
+                        source = st.text_input("Source", placeholder="City name")
+                    with col2:
+                        destination = st.text_input("Destination", placeholder="City name")
+                    travel_date = st.date_input("Travel Date")
 
-                        submitted = st.form_submit_button("submit")
+                    if st.button("Submit"):
+                        travel_details = {
+                            "source": source,
+                            "destination": destination,
+                            "travel_date": str(travel_date),
+                            "token": token,
+                            "thread_id": st.session_state.curr_thread_id
+                        }
 
-                        if submitted:
-                            travel_details = {
-                                "source": source,
-                                "destination": destination,
-                                "travel_date" : str(travel_date),
-                                "token": token,
-                                "thread_id" : st.session_state.curr_thread_id
-                            }
+                        res = requests.post(os.getenv("input_chats"), json=travel_details)
+                        if res.status_code == 200:
+                            result = res.json()
+                            if result["ai_message"]:
+                                st.markdown(result["message"])
+                                st.session_state.conversations[st.session_state.curr_thread_id]["messages"].append({
+                                    "role": "assistant",
+                                    "content": result["message"]
+                                })
 
-                            res = requests.post(os.getenv("input_chats"),travel_details)
-                            if res.status_code ==200:
-                                result = res.json()
-                                if result[ai_message]:
-                                    st.markdown(result["message"])
-
-                elif data['valid_token']:
+                elif data.get('valid_token'):
                     st.markdown(data['message'])
         
                     st.session_state.conversations[st.session_state.curr_thread_id]["messages"].append({
@@ -213,17 +223,17 @@ def create_homepage():
 
         with col1:
             if st.button("✈️ Flight Searches", width="stretch"):
-                prompt = "Search for flights"
+                st.session_state["quick_prompt"] = "Search for flights"
 
             if st.button("🚆 Train Searches", width="stretch"):
-                prompt = "Search for trains"
+                st.session_state["quick_prompt"] = "Search for trains"
 
         with col2:
             if st.button("🏨 Hotel Recommendations", width="stretch"):
-                prompt = "Recommend hotels"
+                st.session_state["quick_prompt"] = "Recommend hotels"
 
             if st.button("🗺️ Travel Itineraries", width="stretch"):
-                prompt = "Create a travel itinerary"
+                st.session_state["quick_prompt"] = "Create a travel itinerary"
 
 
 create_homepage()

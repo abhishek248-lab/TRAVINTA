@@ -37,11 +37,14 @@ async def create_access_token(user_id:int):
 
 def verify_access_token(token:str):
 
-    payload = jwt.decode(
-        token,
-        generate_secret_key(),
-        algorithms = "HS256"
-    ) 
+    try:
+        payload = jwt.decode(
+            token,
+            generate_secret_key(),
+            algorithms=["HS256"]
+        ) 
+    except Exception:
+        return None
 
     return payload['sub']
 

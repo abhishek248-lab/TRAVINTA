@@ -24,7 +24,7 @@ async def create_db_and_tables():
     connection = get_connection()
     cursor = connection.cursor()
 
-    cursor.execute(f"CREATE DATABASE IF NOT EXISTS `{table_name}`")
+    cursor.execute(f"CREATE DATABASE IF NOT EXISTS `{db_name}`")
 
     connection.commit()
     cursor.close()
@@ -105,6 +105,15 @@ async def create_thread_id(chat_info):
     connection = get_connection()
     cursor = connection.cursor()
 
+    # Check if thread_id already exists
+    check_query = f"SELECT thread_id FROM {conversations_table} WHERE thread_id = %s"
+    cursor.execute(check_query, (chat_info['thread_id'],))
+    existing = cursor.fetchone()
+    if existing:
+        cursor.close()
+        connection.close()
+        return {"result": True}
+
     query = f"""
             INSERT INTO {conversations_table} (user_id, thread_id, title)
             VALUES (%(user_id)s, %(thread_id)s, %(title)s)
@@ -116,7 +125,7 @@ async def create_thread_id(chat_info):
     connection.close()
 
     if not result:
-        {"result": False}
+        return {"result": False}
     
     return {"result": True}
 
