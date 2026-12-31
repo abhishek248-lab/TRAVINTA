@@ -285,8 +285,10 @@ def home_page(thread_id: str, data: userRequest):
         message = ""
         if interrupt_info:
             value = interrupt_info[0].value
-            message = value.get("message", "") if isinstance(value, dict) else str(value)
+            message = value.get("message", "") 
+
         return {"input_required": True, "message": message}
+        
     return {"valid_token": True, "message": get_message_text(ai_message)}
 
 
