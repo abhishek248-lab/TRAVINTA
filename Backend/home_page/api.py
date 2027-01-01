@@ -78,13 +78,39 @@ booking_llm = llm.bind_tools([search_flight, search_train, search_bus, search_ho
 research_llm = llm.bind_tools([travel_research])
 guidelines_llm = llm.bind_tools([retrieve_travel_knowledge])
 
-ROUTER_PROMPT = """You are a Router. Read the user's last message and pick ONE intent:
-- "booking": flights, trains, buses, hotels, tickets
-- "research": destinations, attractions, itineraries
-- "guidelines": travel rules, visa, baggage, FAQs
-- "casual": greetings, small talk
+ROUTER_PROMPT = """
+        You are a Router. Read the user's last message and pick ONE intent:
 
-Reply with ONLY this JSON: {"intent": "booking"}"""
+        "booking":
+        Flights, trains, buses, hotels, tickets, reservations,
+        source, destination, journey dates, fares, prices,
+        budgets, availability, departure and arrival timings.
+
+        "research":
+        Travel destinations, tourist attractions, famous places,
+        best places to visit, destination recommendations,
+        destination comparisons, sightseeing, travel activities,
+        itineraries, weather, best time to visit, travel expenses.
+
+        "guidelines":
+        Basic travel terminologies, common travel terms,
+        types of transportation, travel documents,
+        common travel concerns, train guidelines,
+        bus guidelines, flight guidelines, transport rules,
+        travel preparations, packing, travel safety,
+        emergency situations, lost luggage,
+        general travel procedures, travel FAQs.
+
+        "casual":
+        Greetings, small talk, general conversations,
+        acknowledgements and unrelated questions.
+
+        Understand the user's actual meaning and context.
+        Do not classify based only on individual keywords.
+
+        Reply with ONLY this JSON:
+        {"intent": "booking"}
+    """
 
 BOOKING_PROMPT = """You are a Booking Agent.
 Use ONLY these tools: search_flight, search_train, search_bus, search_hotels.
@@ -115,19 +141,49 @@ def router_agent(state: AgentState):
     response = llm.invoke(
         [SystemMessage(content=ROUTER_PROMPT), last_user]
     )
-    try:
-        parsed = json.loads(response.content).get("intent", "casual")
-    except Exception:
-        content = ""
-        if hasattr(response.content, 'lower'):
-            content = response.content.lower()
-        if any(w in content for w in ["book", "flight", "train", "bus", "hotel", "travel", "trip", "go to", "from", "to "]):
-            intent = "booking"
-        else:
-            intent = "casual"
+
+    content = ""
+    content = response.content.lower()
+
+    if any(w in content for w in [
+        "book", "flight", "train", "bus", "hotel",
+        "travel", "trip", "go to", "from", "to "
+    ]):
+        intent = "booking"
+
+    elif any(w in content for w in [
+        "research", "best places", "tourist places",
+        "tourist attractions", "destinations",
+        "destination comparison", "places to visit",
+        "things to do", "best time to visit",
+        "weather", "travel recommendations",
+        "hill stations", "beaches", "mountains",
+        "travel itinerary", "sightseeing"
+    ]):
+        intent = "research"
+
+    elif any(w in content for w in [
+        "travel terminology", "travel terms",
+        "basic travel terms", "transportation types",
+        "types of transportation", "travel documents",
+        "identity documents", "common travel concerns",
+        "travel problems", "transport guidelines",
+        "train guidelines", "bus guidelines",
+        "flight guidelines", "travel preparation",
+        "travel preparations", "packing",
+        "travel safety", "safety precautions",
+        "emergency", "lost luggage", "lost belongings",
+        "travel procedures", "travel faq",
+        "travel faqs", "travel frequently asked questions"
+    ]):
+        intent = "guidelines"
+    else:
+        intent = "casual"
+
     return {"intent": intent}
 
-def route_from_router(state: AgentState):
+
+def conditional_router(state: AgentState):
     if state.get("handoff"):
         return END
     intent = state["intent"]
@@ -223,6 +279,7 @@ async def guidelines_agent(state: AgentState):
     summary = await guidelines_llm.ainvoke([SystemMessage(content=GUIDELINES_PROMPT)] + state["messages"] + [response] + tool_messages)
     return {"messages": [response] + tool_messages + [summary], "handoff": "guidelines"}
 
+
 graph_builder = StateGraph(AgentState)
 graph_builder.add_node("router", router_agent)
 graph_builder.add_node("booking_agent", booking_agent)
@@ -231,7 +288,7 @@ graph_builder.add_node("guidelines_agent", guidelines_agent)
 graph_builder.add_node("chat_agent", chat_agent)
 
 graph_builder.add_edge(START, "router")
-graph_builder.add_conditional_edges("router", route_from_router)
+graph_builder.add_conditional_edges("router", conditional_router)
 graph_builder.add_edge("booking_agent", "router")
 graph_builder.add_edge("research_agent", "router")
 graph_builder.add_edge("guidelines_agent", "router")
