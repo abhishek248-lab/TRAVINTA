@@ -229,6 +229,7 @@ graph_builder.add_node("booking_agent", booking_agent)
 graph_builder.add_node("research_agent", research_agent)
 graph_builder.add_node("guidelines_agent", guidelines_agent)
 graph_builder.add_node("chat_agent", chat_agent)
+
 graph_builder.add_edge(START, "router")
 graph_builder.add_conditional_edges("router", route_from_router)
 graph_builder.add_edge("booking_agent", "router")
