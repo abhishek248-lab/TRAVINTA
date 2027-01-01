@@ -237,23 +237,7 @@ graph_builder.add_edge("guidelines_agent", "router")
 graph_builder.add_edge("chat_agent", "router")
 graph = graph_builder.compile(checkpointer=memory)
 
-def get_message_text(result):
-    if not isinstance(result, dict):
-        return ""
-    messages = result.get("messages") or []
-    if not messages:
-        return ""
-    last = messages[-1]
-    content = getattr(last, "content", None)
-    if isinstance(content, list):
-        text_parts = []
-        for part in content:
-            if isinstance(part, dict):
-                text_parts.append(part.get("text", ""))
-        return "".join(text_parts)
-    if content is None:
-        return ""
-    return str(content)
+
 
 @router1.post("/homepage/request/{thread_id}")
 def home_page(thread_id: str, data: userRequest):
@@ -289,7 +273,7 @@ def home_page(thread_id: str, data: userRequest):
 
         return {"input_required": True, "message": message}
         
-    return {"valid_token": True, "message": get_message_text(ai_message)}
+    return {"valid_token": True, "message": ai_message.get("messages")[-1].content[0]['text'] if ai_message.get("messages") else ""}
 
 
 @router1.post("/resume-travel-search/{thread_id}")
@@ -310,7 +294,7 @@ async def resume_travel_search(thread_id: str, user_details: travel_search_input
     result = await graph.ainvoke(Command(resume=travel_details), config=config)
     if not result:
         raise HTTPException(status_code=400, detail="Graph returned an empty result.")
-    return {"ai_message": True, "message": get_message_text(result)}
+    return {"ai_message": True, "message": result.get("messages")[-1].content[0]['text'] if result.get("messages")[-1].content[0]['text'] else ""}
 
 
 @router1.post("/conversation_info")
@@ -322,7 +306,7 @@ async def create_conversation(chat_info: userRequest):
     data = {
         "user_id": user_id, 
         "thread_id": chat_info.thread_id, 
-        "title": title
+        "title": title.content[0]['text']
     }
 
     insert_res = await create_thread_id(data)

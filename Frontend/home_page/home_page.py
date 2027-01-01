@@ -39,8 +39,6 @@ def create_homepage():
     if "audio_key" not in st.session_state:
         st.session_state.audio_key = 0
 
-    if "new_message" not in st.session_state: 
-        st.session_state.new_message=True
 
     with st.sidebar:
         st.title("Travel Assistant")
@@ -53,9 +51,6 @@ def create_homepage():
             st.session_state.conversations[new_thread_id] = {
                 "messages" : []
             }
-            st.session_state.new_message = True
-
-
 
         with st.expander("Recent Chats", expanded=False):
             recent_chats_url = os.getenv("recent_chats")
@@ -136,19 +131,13 @@ def create_homepage():
                 "content": prompt
             })
 
-            if st.session_state.new_message:
-
-                res = requests.post(os.getenv("USER_CHAT"),
+            res = requests.post(os.getenv("USER_CHAT"),
                                 json={
                                     "user_prompt" : prompt,
                                     "token": token,
                                     "thread_id": st.session_state.curr_thread_id
                                 })
-
-                if res:
-                    st.session_state.new_message = False
-        
-
+           
         with st.chat_message("assistant"):
             user_chat = st.session_state.conversations[st.session_state.curr_thread_id]["messages"][-1]["content"]
             base_url = os.getenv("info_request")
